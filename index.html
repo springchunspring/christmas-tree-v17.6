@@ -91,6 +91,10 @@
   var cvs = document.getElementById('c');
   var ctx = cvs.getContext('2d', { alpha: false });
 
+  window.addEventListener('error', function (e) {
+    document.title = 'ERR: ' + e.message + ' @' + (e.lineno || '');
+  });
+
   var W = 0, H = 0, DPR = 1, UNIT = 1, cx = 0, cy = 0;
   var F = 2.55, CAM = 3.1, P0 = F / CAM;
   var TILT_C = Math.cos(0.42), TILT_S = Math.sin(0.42);
@@ -103,29 +107,32 @@
 
   /* ---------------- 光点贴图 ---------------- */
   function makeGlow(r, g, b) {
-    var s = 64;
+    var s = 48;
     var c = document.createElement('canvas');
     c.width = c.height = s;
     var x = c.getContext('2d');
     var gr = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-    gr.addColorStop(0.18, 'rgba(' + r + ',' + g + ',' + b + ',0.90)');
-    gr.addColorStop(0.50, 'rgba(' + r + ',' + g + ',' + b + ',0.30)');
+    gr.addColorStop(0.16, 'rgba(' + r + ',' + g + ',' + b + ',0.92)');
+    gr.addColorStop(0.46, 'rgba(' + r + ',' + g + ',' + b + ',0.30)');
     gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
     x.fillStyle = gr;
     x.fillRect(0, 0, s, s);
     return c;
   }
-  var SP_GREEN = makeGlow(112, 236, 162);
-  var SP_EMER = makeGlow(46, 190, 118);
-  var SP_GOLD = makeGlow(255, 212, 122);
+  var SPR = [
+    makeGlow(112, 236, 162),   // 0 松绿
+    makeGlow(46, 190, 118),    // 1 深翠
+    makeGlow(255, 212, 122),   // 2 金黄
+    makeGlow(255, 244, 208)    // 3 暖白（挂饰）
+  ];
   var SP_STAR = makeGlow(186, 220, 255);
 
-  /* ---------------- 粒子构建 ---------------- */
+  /* ---------------- 粒子 ---------------- */
   var R0 = 0.43;
   var parts = [];
+  var PN = 0;
 
-  // 星河目标点（螺旋星系分布）
   function galaxyPoint(tight) {
     var gr = 0.16 + Math.pow(Math.random(), 0.72) * 1.05;
     var ga = Math.random() * Math.PI * 2 + gr * (tight ? 3.1 : 2.0);
@@ -137,95 +144,84 @@
     };
   }
 
+  function push(px, py, pz, sz, a, del, spin, spread, g, md, tw, tp, gs, col) {
+    parts.push({
+      x: px, y: py, z: pz, sz: sz, a: a,
+      del: del, spin: spin, spread: spread,
+      gx: g.gx, gy: g.gy, gz: g.gz,
+      md: md, tw: tw, tp: tp, gs: gs, col: col
+    });
+  }
+
   function buildTree() {
     parts.length = 0;
 
-    // 螺旋针叶
-    var strands = 11, per = 118;
+    // 1) 螺旋针叶 15000
+    var strands = 15, per = 1000;
     for (var s = 0; s < strands; s++) {
       for (var i = 0; i < per; i++) {
-        var u = (i + Math.random() * 0.85) / per;
+        var u = (i + Math.random() * 0.9) / per;
         var h = Math.pow(u, 0.82);
         var hr = R0 * Math.pow(1 - h, 1.12);
-        var th = (s / strands) * Math.PI * 2 + h * 2.15 * Math.PI * 2 + rnd(-0.14, 0.14);
-        var rr = hr * rnd(0.84, 1.08);
-        var g = galaxyPoint(false);
-        parts.push({
-          x: Math.cos(th) * rr,
-          y: h - 0.5 + rnd(-0.008, 0.008),
-          z: Math.sin(th) * rr,
-          size: rnd(0.78, 1.5) * (0.7 + 0.55 * (1 - h)),
-          a: rnd(0.40, 1),
-          spr: Math.random() < 0.18 ? SP_EMER : SP_GREEN,
-          sz: 7.6,
-          delay: rnd(0, 0.45),
-          spin: rnd(-3.2, 3.2),
-          spread: rnd(2.6, 5.6),
-          gx: g.gx, gy: g.gy, gz: g.gz,
-          md: rnd(0, 0.42),
-          tw: rnd(1.2, 3.4),
-          tp: rnd(0, 6.283),
-          gs: Math.random() < 0.13 ? rnd(1.7, 2.6) : rnd(0.55, 1.25)
-        });
+        var th = (s / strands) * Math.PI * 2 + h * 2.15 * Math.PI * 2 + rnd(-0.16, 0.16);
+        var rr = hr * rnd(0.82, 1.08);
+        push(
+          Math.cos(th) * rr, h - 0.5 + rnd(-0.006, 0.006), Math.sin(th) * rr,
+          rnd(0.7, 1.3) * (0.72 + 0.5 * (1 - h)),
+          rnd(0.38, 1), rnd(0, 0.45), rnd(-3.2, 3.2), rnd(2.6, 5.6),
+          galaxyPoint(false), rnd(0, 0.42), rnd(1.2, 3.4), rnd(0, 6.283),
+          Math.random() < 0.12 ? rnd(1.7, 2.5) : rnd(0.55, 1.2),
+          Math.random() < 0.16 ? 1 : 0
+        );
       }
     }
 
-    // 内部雾状粒子
-    for (var j = 0; j < 470; j++) {
+    // 2) 内部雾状 5200
+    for (var j = 0; j < 5200; j++) {
       var hh = Math.pow(Math.random(), 0.62);
       var rad = R0 * Math.pow(1 - hh, 1.1) * Math.sqrt(Math.random()) * 0.94;
       var a2 = Math.random() * Math.PI * 2;
-      var g2 = galaxyPoint(false);
-      parts.push({
-        x: Math.cos(a2) * rad,
-        y: hh - 0.5,
-        z: Math.sin(a2) * rad,
-        size: rnd(0.5, 1.0),
-        a: rnd(0.12, 0.42),
-        spr: SP_GREEN,
-        sz: 7.6,
-        delay: rnd(0.1, 0.6),
-        spin: rnd(-2.6, 2.6),
-        spread: rnd(2.2, 4.6),
-        gx: g2.gx, gy: g2.gy, gz: g2.gz,
-        md: rnd(0, 0.5),
-        tw: rnd(1.0, 3.0),
-        tp: rnd(0, 6.283),
-        gs: Math.random() < 0.08 ? rnd(1.6, 2.4) : rnd(0.5, 1.1)
-      });
+      push(
+        Math.cos(a2) * rad, hh - 0.5, Math.sin(a2) * rad,
+        rnd(0.5, 0.95), rnd(0.1, 0.4), rnd(0.1, 0.6), rnd(-2.6, 2.6), rnd(2.2, 4.6),
+        galaxyPoint(false), rnd(0, 0.5), rnd(1.0, 3.0), rnd(0, 6.283),
+        Math.random() < 0.07 ? rnd(1.6, 2.3) : rnd(0.5, 1.1), 0
+      );
     }
 
-    // 两条金色螺旋光带
+    // 3) 两条金色螺旋光带 6800
     for (var rb = 0; rb < 2; rb++) {
       var phase = rb * Math.PI;
-      for (var k = 0; k < 260; k++) {
-        var h3 = k / 259;
+      for (var k = 0; k < 1700; k++) {
+        var h3 = k / 1699;
         var rad3 = R0 * Math.pow(1 - h3, 1.12) * 1.07 + 0.005;
         var th3 = phase + h3 * 4.35 * Math.PI * 2;
         for (var t2 = 0; t2 < 2; t2++) {
-          var jr = 1 + rnd(-0.035, 0.035);
-          var g3 = galaxyPoint(true);
-          parts.push({
-            x: Math.cos(th3) * rad3 * jr,
-            y: h3 - 0.5 + rnd(-0.005, 0.005),
-            z: Math.sin(th3) * rad3 * jr,
-            size: rnd(0.95, 1.55),
-            a: rnd(0.42, 0.8),
-            spr: SP_GOLD,
-            sz: 9.4,
-            delay: rnd(0.28, 0.62),
-            spin: rnd(-1.8, 1.8),
-            spread: rnd(2.0, 3.6),
-            gx: g3.gx, gy: g3.gy, gz: g3.gz,
-            md: rnd(0, 0.32),
-            tw: rnd(1.6, 4.0),
-            tp: rnd(0, 6.283),
-            gs: Math.random() < 0.12 ? rnd(1.6, 2.4) : rnd(0.55, 1.2),
-            ra: rnd(0.55, 0.9)
-          });
+          var jr = 1 + rnd(-0.03, 0.03);
+          push(
+            Math.cos(th3) * rad3 * jr, h3 - 0.5 + rnd(-0.004, 0.004), Math.sin(th3) * rad3 * jr,
+            rnd(0.85, 1.4), rnd(0.5, 0.95), rnd(0.28, 0.62), rnd(-1.8, 1.8), rnd(2.0, 3.6),
+            galaxyPoint(true), rnd(0, 0.32), rnd(1.6, 4.0), rnd(0, 6.283),
+            Math.random() < 0.12 ? rnd(1.6, 2.3) : rnd(0.55, 1.15), 2
+          );
         }
       }
     }
+
+    // 4) 暖白小灯饰 1000
+    for (var o = 0; o < 1000; o++) {
+      var ho = Math.pow(Math.random(), 0.85);
+      var ro = R0 * Math.pow(1 - ho, 1.12) * rnd(0.9, 1.03);
+      var ao = Math.random() * Math.PI * 2;
+      push(
+        Math.cos(ao) * ro, ho - 0.5, Math.sin(ao) * ro,
+        rnd(0.9, 1.5), rnd(0.55, 0.95), rnd(0.2, 0.6), rnd(-2.2, 2.2), rnd(2.2, 3.8),
+        galaxyPoint(false), rnd(0, 0.4), rnd(1.8, 4.2), rnd(0, 6.283),
+        Math.random() < 0.2 ? rnd(1.6, 2.4) : rnd(0.6, 1.2), 3
+      );
+    }
+
+    PN = parts.length;
   }
 
   /* ---------------- 雪 & 背景星 ---------------- */
@@ -263,8 +259,8 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
     cx = W * 0.5;
-    cy = H * 0.55;
-    UNIT = Math.min(H * 0.88, W * 1.15);
+    cy = H * 0.575;
+    UNIT = Math.min(H * 0.84, W * 1.15);
 
     bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.9);
     bgGrad.addColorStop(0, '#0b241a');
@@ -326,14 +322,24 @@
   var last = t0;
   var INTRO = 6.0;
   var rotCur = 0, rotTarget = 0;
-  var morph = 0, morphTarget = 0;   // 0 = 圣诞树, 1 = 星河
-  var drawList = [];
+  var morph = 0, morphTarget = 0;
+  var stride = 1;            // 低帧率时自动抽稀
+  var acc = 0, accN = 0;
 
   function frame(now) {
     var dt = (now - last) / 1000;
     if (!(dt > 0)) dt = 0.016;
-    if (dt > 0.05) dt = 0.05;
+    if (dt > 0.08) dt = 0.08;
     last = now;
+
+    // 自适应抽稀
+    acc += dt; accN++;
+    if (accN >= 24) {
+      var avg = acc / accN;
+      if (avg > 0.045) stride = Math.min(3, stride + 1);
+      else if (avg < 0.026) stride = Math.max(1, stride - 1);
+      acc = 0; accN = 0;
+    }
 
     var T = (now - t0) / 1000;
     var ip = clamp(T / INTRO, 0, 1);
@@ -372,18 +378,20 @@
       ctx.fill();
     }
 
-    // 角度：开场自转 360° 飞入，之后鼠标控制
     var ang = -Math.PI * 2 * (1 - ei) + rotCur * easeOut(ip);
     var cosA = Math.cos(ang), sinA = Math.sin(ang);
     var angG = ang + T * 0.12 + mt * T * 0.05;
     var cosG = Math.cos(angG), sinG = Math.sin(angG);
 
-    drawList.length = 0;
-    for (var p = 0; p < parts.length; p++) {
+    // 加色混合与顺序无关，因此不排序、不分配对象，直接逐粒绘制
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (var p = 0; p < PN; p += stride) {
       var q = parts[p];
 
-      var L = clamp((ip - q.delay) / (1 - q.delay), 0, 1);
-      var le = easeOut(L);
+      var L = (ip - q.del) / (1 - q.del);
+      L = L < 0 ? 0 : (L > 1 ? 1 : L);
+      var le = 1 - Math.pow(1 - L, 3);
       var sc = 1 + (q.spread - 1) * (1 - le);
 
       var hr = Math.sqrt(q.x * q.x + q.z * q.z);
@@ -392,71 +400,68 @@
       var tz = Math.sin(ha) * hr * sc;
       var ty = q.y * sc;
 
-      var m = clamp((mt - q.md) / (1 - q.md), 0, 1);
+      var m = (mt - q.md) / (1 - q.md);
+      m = m < 0 ? 0 : (m > 1 ? 1 : m);
       var me = m * m * (3 - 2 * m);
-
-      // 星河坐标（含盘面倾斜，看起来像斜看的星系）
-      var gX0 = q.gx * cosG - q.gz * sinG;
-      var gZ0 = q.gx * sinG + q.gz * cosG;
-      var gYt = q.gy * TILT_C - gZ0 * TILT_S;
-      var gZt = q.gy * TILT_S + gZ0 * TILT_C;
 
       var X, Y, Z;
       if (me <= 0.001) {
         X = tx * cosA - tz * sinA;
         Z = tx * sinA + tz * cosA;
         Y = ty;
-      } else if (me >= 0.999) {
-        X = gX0;
-        Z = gZt;
-        Y = gYt;
       } else {
-        var tX = tx * cosA - tz * sinA;
-        var tZ = tx * sinA + tz * cosA;
-        X = tX + (gX0 - tX) * me;
-        Z = tZ + (gZt - tZ) * me;
-        Y = ty + (gYt - ty) * me;
+        var gX0 = q.gx * cosG - q.gz * sinG;
+        var gZ0 = q.gx * sinG + q.gz * cosG;
+        var gYt = q.gy * TILT_C - gZ0 * TILT_S;
+        var gZt = q.gy * TILT_S + gZ0 * TILT_C;
+        if (me >= 0.999) {
+          X = gX0; Z = gZt; Y = gYt;
+        } else {
+          var tX = tx * cosA - tz * sinA;
+          var tZ = tx * sinA + tz * cosA;
+          X = tX + (gX0 - tX) * me;
+          Z = tZ + (gZt - tZ) * me;
+          Y = ty + (gYt - ty) * me;
+        }
       }
 
       var pf = F / (CAM + Z);
       var sx = cx + X * pf * UNIT;
       var sy = cy - Y * pf * UNIT;
-      if (sx < -200 || sx > W + 200 || sy < -200 || sy > H + 200) continue;
+      if (sx < -60 || sx > W + 60 || sy < -60 || sy > H + 60) continue;
 
-      var front = clamp(0.55 - Z * 1.15, 0, 1);
-      var twinkle = 0.72 + 0.28 * Math.sin(T * q.tw + q.tp);
-      var al = q.a * (0.12 + 0.88 * front) * (0.06 + 0.94 * le) * (0.15 + 0.85 * ip) * twinkle;
-      al *= (1 - 0.18 * me) * (1 + me * ((q.gs || 1) - 1) * 0.55);
-      if (al <= 0.004) continue;
+      var front = 0.55 - Z * 1.15;
+      front = front < 0 ? 0 : (front > 1 ? 1 : front);
 
-      var size = q.size * q.sz * (pf / P0) * (1 - 0.28 * me) * (1 + me * ((q.gs || 1) - 1));
-      drawList.push({ z: Z, x: sx, y: sy, s: size, a: al, g: q.spr, m: me });
-    }
+      var al = q.a * (0.12 + 0.88 * front) * (0.25 + 0.75 * le) * (0.15 + 0.85 * ip);
+      al *= (0.72 + 0.28 * Math.sin(T * q.tw + q.tp));
+      al *= (1 - 0.15 * me) * 0.82;
+      if (al <= 0.008) continue;
+      if (al > 0.85) al = 0.85;
 
-    drawList.sort(function (a, b) { return b.z - a.z; });
+      var sz = q.sz * 5.0 * (pf / P0) * (1 - 0.3 * me) * (1 + me * (q.gs - 1));
 
-    ctx.globalCompositeOperation = 'lighter';
-    for (var d = 0; d < drawList.length; d++) {
-      var o = drawList[d];
-      var half = o.s * 0.5;
-      if (o.m <= 0.02) {
-        ctx.globalAlpha = o.a;
-        ctx.drawImage(o.g, o.x - half, o.y - half, o.s, o.s);
-      } else if (o.m >= 0.98) {
-        ctx.globalAlpha = o.a * 0.95;
-        ctx.drawImage(SP_STAR, o.x - half, o.y - half, o.s, o.s);
+      var hf = sz * 0.5;
+      var x0 = sx - hf, y0 = sy - hf;
+
+      if (me <= 0.02) {
+        ctx.globalAlpha = al;
+        ctx.drawImage(SPR[q.col], x0, y0, sz, sz);
+      } else if (me >= 0.98) {
+        ctx.globalAlpha = al;
+        ctx.drawImage(SP_STAR, x0, y0, sz, sz);
       } else {
-        ctx.globalAlpha = o.a * (1 - o.m);
-        ctx.drawImage(o.g, o.x - half, o.y - half, o.s, o.s);
-        ctx.globalAlpha = o.a * o.m * 0.95;
-        ctx.drawImage(SP_STAR, o.x - half, o.y - half, o.s, o.s);
+        ctx.globalAlpha = al * (1 - me);
+        ctx.drawImage(SPR[q.col], x0, y0, sz, sz);
+        ctx.globalAlpha = al * me;
+        ctx.drawImage(SP_STAR, x0, y0, sz, sz);
       }
     }
 
+    ctx.globalAlpha = 1;
     drawStar(T, ip, mt > 0.97 ? 0 : 1 - mt);
 
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
     ctx.fillStyle = vgGrad;
     ctx.fillRect(0, 0, W, H);
 
@@ -469,7 +474,6 @@
     rotTarget = clamp(nx, -1, 1) * Math.PI * 1.15;
   }, { passive: true });
 
-  // 点击：树 ⇄ 星河
   var lastClick = 0;
   function toggleBurst() {
     var n = performance.now();
